@@ -16,7 +16,9 @@ export const auth = betterAuth({
 
   emailAndPassword: {
     enabled: true,
-    requireEmailVerification: true,
+    requireEmailVerification:
+      process.env.NODE_ENV === "production" ||
+      process.env.ALLOW_UNVERIFIED_LOCAL_USERS !== "true",
   },
 
   socialProviders: {
@@ -27,8 +29,8 @@ export const auth = betterAuth({
   },
 
   emailVerification: {
-    sendOnSignUp: true,
-    sendOnSignIn: true,
+    sendOnSignUp: process.env.NODE_ENV === "production",
+    sendOnSignIn: process.env.NODE_ENV === "production",
     autoSignInAfterVerification: true,
     expiresIn: 60 * 60,
 
