@@ -5,6 +5,7 @@ import { render } from "@react-email/render";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/mail";
 import EmailTemplate from "@/components/email-template";
+import PasswordResetEmail from "@/components/password-reset-email";
 
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
@@ -16,9 +17,28 @@ export const auth = betterAuth({
 
   emailAndPassword: {
     enabled: true,
+
     requireEmailVerification:
       process.env.NODE_ENV === "production" ||
       process.env.ALLOW_UNVERIFIED_LOCAL_USERS !== "true",
+
+    resetPasswordTokenExpiresIn: 60 * 60,
+    revokeSessionsOnPasswordReset: true,
+
+    async sendResetPassword({ user, url }) {
+      const html = await render(
+        PasswordResetEmail({
+          resetUrl: url,
+          userName: user.name,
+        }),
+      );
+
+      await sendEmail({
+        to: user.email,
+        subject: "Reset your CUK Store password",
+        html,
+      });
+    },
   },
 
   socialProviders: {
@@ -36,6 +56,7 @@ export const auth = betterAuth({
 
     async sendVerificationEmail({ user, token }) {
       const verificationUrl = `${process.env.BETTER_AUTH_URL}/verify-email?token=${encodeURIComponent(token)}`;
+
       const html = await render(
         EmailTemplate({
           verificationUrl,

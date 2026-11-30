@@ -124,15 +124,26 @@ export default function SignInCard() {
                   className="rounded-xl pl-9"
                 />
               </div>
+
+              <div className="flex justify-end">
+                <Link
+                  href="/forgot-password"
+                  className="text-sm font-medium text-primary hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
             </div>
           </div>
         </CardContent>
+
         <CardFooter className="flex flex-col gap-3">
           {errorMessage && (
             <p className="w-full rounded-lg bg-red-50 px-3 py-2 text-sm text-red-500">
               {errorMessage}
             </p>
           )}
+
           <Button
             type="submit"
             size="lg"
@@ -167,13 +178,14 @@ export default function SignInCard() {
           >
             Continue with Google
           </Button>
+
           <p className="text-center text-sm text-muted-foreground">
             Don't have an account?{" "}
             <Link
               href="/sign-up"
               className="font-medium text-foreground hover:underline"
             >
-              sign Up
+              Sign Up
             </Link>
           </p>
         </CardFooter>
