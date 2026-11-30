@@ -3,20 +3,34 @@ import cloudinary from "@/lib/cloudinary";
 import { uploadRateLimiter } from "@/lib/rate-limit";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
+import { logger } from "@/lib/logger";
+import { withApiLogging } from "@/lib/api-logger";
 
-export async function POST(req: NextRequest) {
+async function uploadImage(req: NextRequest) {
   try {
     const session = await auth.api.getSession({
       headers: await headers(),
     });
 
     if (!session) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 },
+      );
     }
 
-    const { success } = await uploadRateLimiter.limit(session.user.id);
+    const { success } = await uploadRateLimiter.limit(
+      session.user.id,
+    );
 
     if (!success) {
+      logger.warn(
+        {
+          event: "upload.rate_limit.exceeded",
+        },
+        "Image upload rate limit exceeded",
+      );
+
       return NextResponse.json(
         {
           message: "Too many uploads. Please try again later.",
@@ -26,10 +40,17 @@ export async function POST(req: NextRequest) {
     }
 
     const formData = await req.formData();
-
     const file = formData.get("file");
 
     if (!(file instanceof File)) {
+      logger.warn(
+        {
+          event: "upload.rejected",
+          reason: "missing_file",
+        },
+        "Image upload rejected",
+      );
+
       return NextResponse.json(
         { message: "No file uploaded" },
         { status: 400 },
@@ -37,6 +58,15 @@ export async function POST(req: NextRequest) {
     }
 
     if (!file.type.startsWith("image/")) {
+      logger.warn(
+        {
+          event: "upload.rejected",
+          reason: "invalid_file_type",
+          fileType: file.type,
+        },
+        "Image upload rejected",
+      );
+
       return NextResponse.json(
         { message: "Only image files are allowed" },
         { status: 400 },
@@ -44,6 +74,15 @@ export async function POST(req: NextRequest) {
     }
 
     if (file.size > 5 * 1024 * 1024) {
+      logger.warn(
+        {
+          event: "upload.rejected",
+          reason: "file_too_large",
+          fileSizeBytes: file.size,
+        },
+        "Image upload rejected",
+      );
+
       return NextResponse.json(
         { message: "Image size must be less than 5MB" },
         { status: 400 },
@@ -66,7 +105,7 @@ export async function POST(req: NextRequest) {
           },
           (error, result) => {
             if (error || !result) {
-              reject(error);
+              reject(error ?? new Error("Cloudinary returned no result"));
               return;
             }
 
@@ -79,11 +118,26 @@ export async function POST(req: NextRequest) {
         .end(buffer);
     });
 
+    logger.info(
+      {
+        event: "upload.completed",
+        fileSizeBytes: file.size,
+        fileType: file.type,
+      },
+      "Image uploaded successfully",
+    );
+
     return NextResponse.json(result, {
       status: 200,
     });
   } catch (error) {
-    console.error("Cloudinary Upload Error:", error);
+    logger.error(
+      {
+        event: "upload.failed",
+        err: error,
+      },
+      "Cloudinary image upload failed",
+    );
 
     return NextResponse.json(
       { message: "Failed to upload image" },
@@ -91,3 +145,8 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withApiLogging(
+  uploadImage,
+  "/api/upload",
+);

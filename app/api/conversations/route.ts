@@ -4,20 +4,32 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { conversationRateLimiter } from "@/lib/rate-limit";
+import { logger } from "@/lib/logger";
+import { withApiLogging } from "@/lib/api-logger";
 
-export async function POST(req: NextRequest) {
+async function createConversation(req: NextRequest) {
   try {
     const session = await auth.api.getSession({
       headers: await headers(),
     });
 
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 },
+      );
     }
 
-    const { success } = await conversationRateLimiter.limit(session.user.id);
+    const { success } = await conversationRateLimiter.limit(
+      session.user.id,
+    );
 
     if (!success) {
+      logger.warn(
+        { event: "conversation.rate_limit.exceeded" },
+        "Conversation rate limit exceeded",
+      );
+
       return NextResponse.json(
         { error: "Too many conversation requests. Please try again later." },
         { status: 429 },
@@ -35,13 +47,14 @@ export async function POST(req: NextRequest) {
 
     // Find the product
     const product = await prisma.product.findUnique({
-      where: {
-        id: productId,
-      },
+      where: { id: productId },
     });
 
     if (!product) {
-      return NextResponse.json({ error: "Product not found" }, { status: 404 });
+      return NextResponse.json(
+        { error: "Product not found" },
+        { status: 404 },
+      );
     }
 
     // Prevent seller from messaging themselves
@@ -78,12 +91,27 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    logger.info(
+      {
+        event: "conversation.created",
+        conversationId: conversation.id,
+        productId,
+      },
+      "Conversation created successfully",
+    );
+
     return NextResponse.json({
       conversationId: conversation.id,
       exists: false,
     });
   } catch (error) {
-    console.error(error);
+    logger.error(
+      {
+        event: "conversation.create.failed",
+        err: error,
+      },
+      "Failed to create conversation",
+    );
 
     return NextResponse.json(
       { error: "Internal Server Error" },
@@ -91,3 +119,8 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withApiLogging(
+  createConversation,
+  "/api/conversations",
+);

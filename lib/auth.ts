@@ -1,9 +1,11 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { createAuthMiddleware, APIError } from "better-auth/api";
 import { render } from "@react-email/render";
 
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/mail";
+import { logger } from "@/lib/logger";
 import EmailTemplate from "@/components/email-template";
 import PasswordResetEmail from "@/components/password-reset-email";
 
@@ -14,6 +16,45 @@ export const auth = betterAuth({
   database: prismaAdapter(prisma, {
     provider: "postgresql",
   }),
+
+  hooks: {
+    after: createAuthMiddleware(async (ctx) => {
+      const returned = ctx.context.returned;
+      const failed =
+        returned instanceof APIError ||
+        (returned instanceof Response && !returned.ok);
+
+      // Email/password login
+      if (ctx.path === "/sign-in/email") {
+        if (ctx.context.newSession) {
+          logger.info(
+            { event: "auth.login.success" },
+            "User logged in successfully",
+          );
+        } else if (failed) {
+          logger.warn(
+            { event: "auth.login.failed" },
+            "Login attempt failed",
+          );
+        }
+      }
+
+      // Logout
+      if (ctx.path === "/sign-out") {
+        if (failed) {
+          logger.warn(
+            { event: "auth.logout.failed" },
+            "Logout failed",
+          );
+        } else {
+          logger.info(
+            { event: "auth.logout.success" },
+            "User logged out successfully",
+          );
+        }
+      }
+    }),
+  },
 
   emailAndPassword: {
     enabled: true,

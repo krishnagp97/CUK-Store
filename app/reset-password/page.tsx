@@ -80,7 +80,7 @@ export default function ResetPasswordPage() {
 
   return (
     <main className="flex min-h-dvh w-full items-center justify-center overflow-x-hidden bg-muted/30 px-4 py-8 sm:px-6 sm:py-12">
-      <Card className="w-full max-w-[440px] overflow-hidden rounded-2xl border border-muted/60 shadow-lg sm:shadow-xl">
+      <Card className="w-full max-w-110 overflow-hidden rounded-2xl border border-muted/60 shadow-lg sm:shadow-xl">
         <CardHeader className="space-y-3 px-5 pt-7 text-center sm:px-8 sm:pt-9">
           <div className="mx-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 sm:h-14 sm:w-14">
             {success ? (
@@ -141,7 +141,7 @@ export default function ResetPasswordPage() {
               {errorMessage && (
                 <p
                   role="alert"
-                  className="break-words rounded-lg bg-red-50 px-3 py-2.5 text-sm leading-relaxed text-red-600"
+                  className="wrap-break-word rounded-lg bg-red-50 px-3 py-2.5 text-sm leading-relaxed text-red-600"
                 >
                   {errorMessage}
                 </p>
