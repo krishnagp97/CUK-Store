@@ -6,10 +6,16 @@ import { auth } from "@/lib/auth";
 import { ProductSchema } from "@/lib/validations/product";
 import { productMutationRateLimiter } from "@/lib/rate-limit";
 import { deleteCacheByPattern } from "@/lib/cache";
+import { logger } from "@/lib/logger";
+import { withApiLogging } from "@/lib/api-logger";
 
-export async function PATCH(
+type RouteContext = {
+  params: Promise<{ id: string }>;
+};
+
+async function updateProduct(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
+  { params }: RouteContext,
 ) {
   try {
     const session = await auth.api.getSession({
@@ -17,10 +23,15 @@ export async function PATCH(
     });
 
     if (!session) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 },
+      );
     }
 
-    const { success } = await productMutationRateLimiter.limit(session.user.id);
+    const { success } = await productMutationRateLimiter.limit(
+      session.user.id,
+    );
 
     if (!success) {
       return NextResponse.json(
@@ -49,7 +60,10 @@ export async function PATCH(
     }
 
     if (product.sellerId !== session.user.id) {
-      return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+      return NextResponse.json(
+        { message: "Forbidden" },
+        { status: 403 },
+      );
     }
 
     await prisma.productImage.deleteMany({
@@ -84,15 +98,37 @@ export async function PATCH(
       await deleteCacheByPattern("products:*");
       await deleteCacheByPattern("product:*");
     } catch (cacheError) {
-      console.error("Product cache invalidation failed:", cacheError);
+      logger.warn(
+        {
+          event: "product.cache_invalidation.failed",
+          productId: id,
+          err: cacheError,
+        },
+        "Product cache invalidation failed after update",
+      );
     }
+
+    logger.info(
+      {
+        event: "product.updated",
+        userId: session.user.id,
+        productId: id,
+      },
+      "Product updated successfully",
+    );
 
     return NextResponse.json({
       success: true,
       product: updatedProduct,
     });
   } catch (error) {
-    console.error(error);
+    logger.error(
+      {
+        event: "product.update.failed",
+        err: error,
+      },
+      "Failed to update product",
+    );
 
     return NextResponse.json(
       { message: "Failed to update product" },
@@ -101,22 +137,27 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function deleteProduct(
   _req: Request,
-  { params }: { params: Promise<{ id: string }> },
+  { params }: RouteContext,
 ) {
-  const { id } = await params;
-
   try {
+    const { id } = await params;
+
     const session = await auth.api.getSession({
       headers: await headers(),
     });
 
     if (!session) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { message: "Unauthorized" },
+        { status: 401 },
+      );
     }
 
-    const { success } = await productMutationRateLimiter.limit(session.user.id);
+    const { success } = await productMutationRateLimiter.limit(
+      session.user.id,
+    );
 
     if (!success) {
       return NextResponse.json(
@@ -137,7 +178,10 @@ export async function DELETE(
     }
 
     if (product.sellerId !== session.user.id) {
-      return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+      return NextResponse.json(
+        { message: "Forbidden" },
+        { status: 403 },
+      );
     }
 
     await prisma.productImage.deleteMany({
@@ -145,6 +189,7 @@ export async function DELETE(
         productId: id,
       },
     });
+
     await prisma.product.delete({
       where: {
         id,
@@ -155,15 +200,50 @@ export async function DELETE(
       await deleteCacheByPattern("products:*");
       await deleteCacheByPattern("product:*");
     } catch (cacheError) {
-      console.error("Product cache invalidation failed:", cacheError);
+      logger.warn(
+        {
+          event: "product.cache_invalidation.failed",
+          productId: id,
+          err: cacheError,
+        },
+        "Product cache invalidation failed after deletion",
+      );
     }
+
+    logger.info(
+      {
+        event: "product.deleted",
+        userId: session.user.id,
+        productId: id,
+      },
+      "Product deleted successfully",
+    );
+
     return NextResponse.json({
       message: "Product deleted successfully",
     });
   } catch (error) {
+    logger.error(
+      {
+        event: "product.delete.failed",
+        err: error,
+      },
+      "Failed to delete product",
+    );
+
     return NextResponse.json(
       { message: "Failed to delete product" },
       { status: 500 },
     );
   }
 }
+
+export const PATCH = withApiLogging(
+  updateProduct,
+  "/api/products/[id]",
+);
+
+export const DELETE = withApiLogging(
+  deleteProduct,
+  "/api/products/[id]",
+);

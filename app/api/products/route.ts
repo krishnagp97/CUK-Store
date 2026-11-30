@@ -4,8 +4,13 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ProductSchema } from "@/lib/validations/product";
 import { productCreateRateLimiter } from "@/lib/rate-limit";
-import { getCache, setCache } from "@/lib/cache";
-import { deleteCacheByPattern } from "@/lib/cache";
+import {
+  getCache,
+  setCache,
+  deleteCacheByPattern,
+} from "@/lib/cache";
+import { logger } from "@/lib/logger";
+import { withApiLogging } from "@/lib/api-logger";
 
 type CachedProduct = {
   id: string;
@@ -57,7 +62,7 @@ async function addWishlistStatus(data: CachedProducts, userId?: string) {
   };
 }
 
-export async function GET(req: NextRequest) {
+async function getProducts(req: NextRequest) {
   try {
     const session = await auth.api.getSession({
       headers: await headers(),
@@ -86,7 +91,16 @@ export async function GET(req: NextRequest) {
       ? null
       : await getCache<CachedProducts>(cacheKey);
 
+    // Cache hit
     if (cachedProducts) {
+      logger.debug(
+        {
+          event: "products.cache.hit",
+          count: cachedProducts.products.length,
+        },
+        "Products served from cache",
+      );
+
       const responseData = await addWishlistStatus(
         cachedProducts,
         session?.user?.id,
@@ -100,6 +114,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    // Fetch products from database
     const products = await prisma.product.findMany({
       take: limit + 1,
 
@@ -183,7 +198,20 @@ export async function GET(req: NextRequest) {
       await setCache(cacheKey, cacheData, 300);
     }
 
-    const responseData = await addWishlistStatus(cacheData, session?.user?.id);
+    const responseData = await addWishlistStatus(
+      cacheData,
+      session?.user?.id,
+    );
+
+    // Cache miss or intentional cache bypass
+    logger.debug(
+      {
+        event: "products.fetched",
+        count: products.length,
+        cacheStatus: bypassCache ? "BYPASS" : "MISS",
+      },
+      "Products fetched",
+    );
 
     return NextResponse.json(responseData, {
       headers: {
@@ -192,7 +220,13 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error) {
-    console.error("Get Products Error:", error);
+    logger.error(
+      {
+        event: "products.list.failed",
+        err: error,
+      },
+      "Failed to fetch products",
+    );
 
     return NextResponse.json(
       {
@@ -205,7 +239,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function createProduct(req: NextRequest) {
   try {
     const session = await auth.api.getSession({
       headers: await headers(),
@@ -261,10 +295,27 @@ export async function POST(req: NextRequest) {
         images: true,
       },
     });
+
     await deleteCacheByPattern("products:*");
+
+    logger.info(
+      {
+        event: "product.created",
+        userId: session.user.id,
+        productId: product.id,
+      },
+      "Product created successfully",
+    );
+
     return NextResponse.json({ product }, { status: 201 });
   } catch (error) {
-    console.error("Create Product Error:", error);
+    logger.error(
+      {
+        event: "product.create.failed",
+        err: error,
+      },
+      "Failed to create product",
+    );
 
     return NextResponse.json(
       { message: "Failed to create product" },
@@ -272,3 +323,7 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const GET = withApiLogging(getProducts, "/api/products");
+
+export const POST = withApiLogging(createProduct, "/api/products");
