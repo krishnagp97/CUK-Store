@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import {Inter } from "next/font/google";
 import "./globals.css";
 
 import { cn } from "@/lib/utils";
@@ -10,11 +9,6 @@ import { Toaster } from "sonner";
 import GlobalRealtime from "@/components/realtime/globalRealtime";
 import PWARegister from "@/components/pwa-register";
 import FeedbackButton from "@/components/FeedbackButton";
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-sans",
-});
 
 export const metadata: Metadata = {
   title: "CUK Store",
@@ -45,7 +39,6 @@ export default function RootLayout({
         "h-full",
         "antialiased",
         "font-sans",
-        inter.variable,
       )}
     >
       <body className="flex min-h-screen flex-col">
